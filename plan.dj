@@ -1,0 +1,84 @@
+# omp session search tool
+
+## Goal
+Build a command-line tool that searches JSONL logs of Oh My Pi (omp) coding sessions using a custom query language inspired by JQL (EJDB).
+
+## Scope
+- Read a JSONL file containing one JSON session record per line.
+- Parse a user query string into a query AST.
+- Evaluate the query against every record.
+- Emit matching records as JSONL, optionally projected, sorted, limited, and skipped.
+- Provide a small, self-contained Python implementation with no external dependencies beyond the standard library.
+
+## Data model (representative)
+Each line is a JSON object. Expected fields include:
+- `id`: session identifier
+- `timestamp`: ISO-8601 timestamp
+- `model`: model name used
+- `agent`: agent id (e.g. Main, task-1)
+- `role`: speaker role (user, assistant, system, tool)
+- `type`: message type (text, tool_call, tool_result, error)
+- `tool`: tool name for tool-related records
+- `content`: text or payload content
+- `tokens`: integer token count
+- `duration_ms`: integer duration
+- `tags`: array of string tags
+
+## Query language (JQL-inspired)
+
+A query is a filter expression followed by optional pipes:
+
+```
+QUERY = FILTERS [ '|' PROJECTION ] [ '|' ORDERBY ] [ '|' OPTIONS ]
+
+FILTERS = FILTER [ { and | or } FILTER ]
+
+FILTER = [ '/' PATH_PART ]+
+
+PATH_PART = '*' | '**' | NAME | '[' EXPR ']'
+
+EXPR = PATH [ not ] OP VALUE
+     | EXPR { and | or } EXPR
+
+OP = '=' | 'eq' | '!=' | '!eq' | '>' | 'gt' | '>=' | 'gte'
+   | '<' | 'lt' | '<=' | 'lte' | '~' | 're' | 'in' | 'ni'
+
+VALUE = JSON literal | unquoted string | ':' placeholder
+
+PROJECTION = 'all' | PATH [ { '+' | '-' } PATH ]*
+
+ORDERBY = 'asc' PATH | 'desc' PATH
+
+OPTIONS = 'limit' NUMBER | 'skip' NUMBER
+```
+
+Path semantics:
+- `/foo` matches records that have a `foo` key.
+- `/*` matches any key at the current level.
+- `/**` matches any key at any depth (descendant search).
+- `/foo/[bar = 1]` descends into `foo` and requires a `bar` value equal to `1`.
+- `/**/bar` finds `bar` anywhere in the document.
+
+Operators:
+- `=`, `eq`: equality
+- `!=`, `!eq`: inequality
+- `>`, `gt`, `>=`, `gte`, `<`, `lt`, `<=`, `lte`: ordering
+- `~`, `re`: regex match (right-hand side is a string or regex)
+- `in`: value is a member of the right-hand JSON array
+- `ni`: value is not a member of the right-hand JSON array
+
+Projection:
+- `all` returns the whole document.
+- `/foo` returns only the `foo` path.
+- `all - /foo` returns everything except `foo`.
+
+## Architecture
+- `omps/parser.py`: tokenizer and recursive-descent parser producing a typed AST.
+- `omps/engine.py`: evaluator that walks the AST against a JSON record, plus projection/sort/limit logic.
+- `omps/cli.py`: argument parsing, JSONL reading, streaming output.
+- `tests/`: parser and engine tests.
+
+## Verification
+- Unit tests for tokenizer, parser, and engine.
+- End-to-end CLI smoke test against a sample JSONL file.
+- `python -m pytest tests/` must pass.
